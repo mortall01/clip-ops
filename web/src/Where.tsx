@@ -4,7 +4,7 @@ import { Btn, I, NAME, clock, onDay, useApp, useFind, usd } from './parts.tsx';
 /** The six stages, in order, and whose turn it is in each. */
 export const STAGES: [L.Column, string, string][] = [
   ['making', 'Making', 'Claude is making it'], ['review', 'Your review', 'You check it, pick where and when, and approve'], ['posting', 'Uploading', 'Claude posts it at your time'],
-  ['posted', 'Posted', 'Public, but its link still has to be submitted'], ['submitted', 'Submitted', 'The link is in. Now it needs views'], ['printing', 'Printing', 'Past the minimum views, so it earns'],
+  ['posted', 'Posted', 'Public, but its link still has to be submitted'], ['submitted', 'Submitted', 'The link is in. Now it needs views'], ['printing', 'Printing', 'Past the minimum views. Red ones are rejected until their analytics are shown'],
 ];
 export interface Spot { who: 'Claude' | 'You' | null; text: string; tone: '' | 'soon' | 'urgent'; chat: 'chat' | 'post-chat' | null; chatId: number }
 const ago = (t: number, now: number) => { const m = Math.floor((now - t) / L.MIN); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
@@ -31,6 +31,10 @@ export function useWhere() {
       return why ? at('You', `${why} ${win.minutesLeft} min left to submit.`, 'urgent', p) : at('Claude', `Submits it on ${place}, ${win.minutesLeft} min left`, tone as Spot['tone'], p);
     }
     if (k === 'submitted') { const sent = ps.filter(p => p.submittedAt), p = sent.at(-1)!, bad = sent.find(p => p.review === 'rejected'); return bad ? at(null, `${place} rejected it${bad.reviewNote ? `: ${bad.reviewNote}` : ''}`, 'urgent') : at(null, `${p.review === 'approved' ? `Approved on ${place}` : `In review on ${place}`}, sent ${onDay(p.submittedAt!, now)} at ${clock(p.submittedAt!)}`); }
+    if (k === 'printing' && ps.some(p => L.heldForProof(p, camp, now))) {
+      const p = ps.find(p => L.heldForProof(p, camp, now))!, a = L.proofOf(p, w);
+      return at(null, a?.sentAt ? 'Its analytics are sent. Waiting for their answer' : a?.recording ? 'Its recording is ready to send' : 'Waiting for its analytics recording');
+    }
     if (k === 'printing') return at(null, `${usd(ps.reduce((t, p) => t + (L.expectedNet(p, camp) ?? 0), 0))} expected`);
     return at(null, k === 'duplicate' ? `Already on ${w.accounts.filter(a => L.liveCopy(c, a.id, w)).map(a => `${NAME[a.platform]} ${a.handle}`).join(', ')}` : c.status === 'rejected' ? 'Dropped' : ps.some(p => p.review === 'deleted') ? `Deleted from ${place}` : 'Finished');
   };

@@ -1,2 +1,2 @@
 { "compilerOptions": { "target": "ES2024", "lib": ["ES2024", "DOM", "DOM.Iterable"], "module": "ESNext", "moduleResolution": "bundler", "jsx": "react-jsx", "strict": true, "noEmit": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "skipLibCheck": true, "types": ["node", "vite/client"] },
-  "include": ["logic", "server", "robot", "web", "vite.config.ts"] }
+  "include": ["logic", "server", "web", "vite.config.ts"] }

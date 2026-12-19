@@ -364,6 +364,7 @@ main > :nth-child(2) { animation-delay: .04s; } main > :nth-child(3) { animation
 .pcard { display: flex; flex-direction: column; background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); transition: transform .25s var(--ease), box-shadow .25s var(--ease), border-color .2s; animation: rise .45s var(--ease) both; }
 .pgrid > :nth-child(2) { animation-delay: .03s; } .pgrid > :nth-child(3) { animation-delay: .06s; } .pgrid > :nth-child(4) { animation-delay: .09s; } .pgrid > :nth-child(5) { animation-delay: .12s; } .pgrid > :nth-child(n+6) { animation-delay: .15s; }
 .pcard:hover { transform: translateY(-3px); box-shadow: var(--lift); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.pcard.won, .pcard.won:hover { border-color: var(--good); box-shadow: 0 0 0 1px var(--good), var(--shadow); }
 .pcard.gone { opacity: .62; } .pcard.gone:hover { opacity: 1; }
 .pcard > header { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 12px; }
 .pcard > header b { display: block; font-size: var(--t-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pcard > header .row { gap: 8px; margin-top: 3px; flex-wrap: nowrap; }
@@ -390,6 +391,7 @@ main > :nth-child(2) { animation-delay: .04s; } main > :nth-child(3) { animation
 /* ---------- Campaigns (2026-12-05): terms as tiles, a live budget bar, rules you don't have to read ---------- */
 .camplist { display: grid; gap: var(--s2); position: sticky; top: var(--s5); }
 .camplist .pick { border: 1px solid var(--line); background: var(--sheet); border-radius: 14px; padding: var(--s3) var(--s4); display: grid; gap: 4px; transition: border-color .2s, transform .2s var(--ease), box-shadow .25s; }
+.camplist .pick.off { border-style: dashed; color: var(--ink-2); } .btn.del { color: var(--urgent); border-color: var(--urgent); }
 .camplist .pick:hover { transform: translateX(2px); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); } .camplist .pick[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent), var(--glow); background: var(--sheet); border-color: transparent; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); } .dot.active { background: var(--good); box-shadow: 0 0 8px var(--good); } .dot.paused, .dot.draft { background: var(--soon); }
 .bmini { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; font-size: 11.5px; font-weight: 650; color: var(--ink-2); margin-top: 4px; }
@@ -453,6 +455,7 @@ main > :nth-child(2) { animation-delay: .04s; } main > :nth-child(3) { animation
 .crules { position: absolute; left: 8px; top: 8px; display: inline-flex; gap: 5px; align-items: center; font-size: .6875rem; font-weight: 700; padding: 3px 8px; border-radius: 99px; backdrop-filter: blur(6px); }
 .crules.ok { color: #fff; background: rgb(23 128 63 / .85); } .crules.open { color: #1a1200; background: rgb(251 191 74 / .95); }
 .crules svg { width: 12px; height: 12px; }
+.crules.rejected { background: var(--urgent); color: var(--sheet); }
 .cbody { display: flex; flex-direction: column; gap: 6px; padding: 12px; flex: 1; }
 .ctitle { font-weight: 700; text-align: left; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink); }
 .cchans { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -502,3 +505,35 @@ main > :nth-child(2) { animation-delay: .04s; } main > :nth-child(3) { animation
 /* Settings: Posting runs */
 .runlist { display: grid; } .runlist li { padding: 10px 0; border-top: 1px solid var(--line); gap: 12px; } .runlist li:first-child { border-top: 0; }
 .runlist .stack0 { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .runlist .urgent { color: var(--urgent); }
+
+/* The money board on Today */
+.mcards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); margin-top: var(--s4); }
+.mcard { display: grid; gap: 6px; align-content: start; padding: var(--s4) var(--s5); }
+.mcard b { font-size: 1.9rem; font-weight: 750; letter-spacing: -.025em; line-height: 1.1; } .mcard b small { font-size: var(--t-small); font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
+.meter { position: relative; display: block; height: 6px; border-radius: 6px; background: var(--track); margin: 4px 0 2px; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent); transition: width .6s var(--ease); }
+.meter em { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 2px; background: var(--good); }
+.spark { width: 100%; height: 44px; } .spark .ln { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; } .spark .fill { fill: color-mix(in srgb, var(--accent) 16%, transparent); } .spark circle { fill: var(--accent); }
+.split.money { grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--track); font-size: var(--t-small); font-weight: 600; white-space: nowrap; }
+.chip.good { background: var(--good-bg); color: var(--good); border-color: color-mix(in srgb, var(--good) 25%, transparent); }
+.mdays { width: 100%; height: auto; } .mdays text { fill: var(--ink-2); font-size: 11px; } .mdays .grid { stroke: var(--line); }
+.mdays rect { fill: color-mix(in srgb, var(--accent) 55%, transparent); } .mdays rect.hit { fill: var(--good); } .mdays rect.now { fill: var(--accent); }
+.mdays text.val { fill: var(--ink); font-weight: 650; paint-order: stroke; stroke: var(--sheet); stroke-width: 5px; stroke-linejoin: round; } .mdays line.goal { stroke: var(--good); stroke-dasharray: 5 5; stroke-width: 1.5; } .mdays text.goal { fill: var(--good); font-weight: 650; }
+.grow { list-style: none; padding: 0; margin: 0; } .grow li { display: grid; grid-template-columns: 18px 40px minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: 10px 0; border-top: 1px solid var(--line); } .grow li:first-child { border-top: 0; }
+.grow .link { text-align: left; } .grow .r { display: grid; justify-items: end; gap: 4px; }
+@media (max-width: 1100px) { .mcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .split.money { grid-template-columns: 1fr; } }
+
+/* The way to the BloxClips tracker, which is a page of its own */
+.nav .foot .aside { display: flex; align-items: center; gap: 8px; padding: 6px var(--s3); border-radius: var(--r-control); color: inherit; text-decoration: none; } .nav .foot .aside:hover { background: var(--track); color: var(--ink); } .nav .foot .aside svg.i { width: 15px; height: 15px; }
+
+/* Analytics: rejected posts, how close their audience is, and what to do next */
+.prows > li + li { border-top: 1px solid var(--line); } .prow { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--s4) var(--s5); align-items: center; padding: var(--s3) 0; }
+.prow-clip { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s3); align-items: center; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; } .prow-clip b, .prow-clip .small { display: block; overflow-wrap: anywhere; }
+.prow-nums { display: flex; flex-wrap: wrap; gap: 6px var(--s4); } .prow-nums b { color: var(--ink); } .prow-t1 { flex: 1 0 100%; display: grid; gap: 5px; }
+.meter { position: relative; display: block; height: 8px; background: var(--track); border-radius: 4px; } .meter i { display: block; height: 100%; background: var(--soon); border-radius: 4px; } .meter i.ok { background: var(--good); } .meter em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.prow-end { display: grid; gap: 6px; justify-items: start; } .prow-end .link .i { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
+@media (max-width: 1100px) { .prow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .prow-end { grid-column: 1 / -1; } } @media (max-width: 760px) { .prow { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .nav { overflow-x: auto; scrollbar-width: none; } .nav::-webkit-scrollbar { display: none; } .nav button { flex: 1 0 62px; } }
+.prow-clip .frame { width: 54px; height: 96px; } main > .sheet:has(.prows), main > .sheet + .sheet { margin-top: var(--s4); }
+.filepick { position: relative; cursor: pointer; } .filepick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; } .filepick:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; } .filepick.off { opacity: .6; }

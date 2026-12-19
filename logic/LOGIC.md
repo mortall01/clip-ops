@@ -23,7 +23,7 @@ Approving doesn't post anything by itself. A clip needs a time, or you tell Clau
 | Uploading | Approved, with a time. Claude's turn, or yours on a channel you post to yourself |
 | Posted | Public, with its channel name. The link isn't submitted yet |
 | Submitted | The link is in, on Content Rewards or wherever the campaign takes it |
-| Printing | It has the campaign's minimum views. Content Rewards' count decides once there is one |
+| Printing | It has the campaign's minimum views. Content Rewards' count decides once there is one. A clip with enough views that's rejected until you show its analytics is here too, with a red outline and a Rejected sign. It counts as no money until it's approved again |
 | Duplicates | The same video file is already public on every channel it could go to |
 | Closed | Finished earning, dropped, or too late to submit |
 
@@ -55,7 +55,7 @@ Posting pauses at 100 YouTube uploads a day in total, 50 Instagram posts a day p
 
 ## Night slots
 
-A fixed posting grid, set on the Night screen. Each channel you tick gets the same number of slots every night, a few hours apart, from the first slot's time. The channels follow each other a few minutes apart, in the order listed, so only one upload runs at a time. Example: 4 channels, 2 slots each, 3 hours apart, 10 minutes between channels, from 18:00 gives 18:00, 18:10, 18:20, 18:30, 21:00, 21:10, 21:20, 21:30.
+A fixed posting grid, set on the Schedule screen. Each channel you tick gets the same number of slots every night, a few hours apart, from the first slot's time. The channels follow each other a few minutes apart, in the order listed, so only one upload runs at a time. Example: 4 channels, 2 slots each, 3 hours apart, 10 minutes between channels, from 18:00 gives 18:00, 18:10, 18:20, 18:30, 21:00, 21:10, 21:20, 21:30.
 
 - **Approve into a slot.** When night slots are on, the clip window offers "Next night slot": the app picks the night channel with the earliest free slot that doesn't have the clip yet, and gives the post that time. One channel per clip, so there are no duplicates.
 - **Fill free slots.** Approved clips with no time yet are listed under "Waiting for a slot". One press puts each into the next free slot, on its own channel, or on the first free night channel if it has none.
@@ -92,10 +92,11 @@ It starts when the post goes live. When you post something yourself, pick how lo
 - Pools and retainers show no estimate, since pay depends on other people or on the whole cycle.
 - If Content Rewards counts over 10% fewer views than the platform, the post is flagged. Their count is held against the platform's count from the same moment, not today's.
 - A clip moves to Closed 40 days after submission: 30 days of earning, then a last 10-day payout round.
+- **The money board on Today** estimates earnings from how fast views grow: what each post pays at its views now, minus what it paid at its views then. Between two readings the views are drawn as a straight line from the one to the other (from 0 when the clip went up), because readings are only taken when views are updated. Deleted and rejected posts count as $0. It shows the 7-day pace per day, the last 24 hours, views in 24 hours, the share of clips over 1,000 views, 14 days of bars and the five clips that grew most. The daily goal ($20) and the share goal (40%) are the user's, saved with `goal.save {perDay, over1kPct}`.
 
 ## Channel numbers
 
-- They come from YouTube's public list of each channel: the latest 15 videos with views and likes. No login and no key. The app reads it only when asked: the Channels screen's button, or `cli views` once per posting batch. The user turned the automatic 15-minute reading off on 2026-12-05.
+- They come from YouTube's public list of each channel: the latest 15 videos with views and likes. No login and no key. The app reads it only when asked: "Update views" on the Numbers screen, or `cli views` once per posting batch. The button then also starts one short Claude run that reads views and review status on Content Rewards (`server/numbers.md`), unless a clip is being posted within 15 minutes. There is no Channels screen any more (2026-12-16). The user turned the automatic 15-minute reading off on 2026-12-05.
 - A failed try keeps the old numbers and says how old they are.
 - **In 24 hours** = views now minus the views a day ago. A video posted in the last 24 hours starts from 0. An older video shows a dash until the app has watched it for a day.
 - These lists only hold public videos and no file names, so they never decide what's a duplicate.
@@ -109,6 +110,13 @@ It starts when the post goes live. When you post something yourself, pick how lo
 
 These are my starting points, all at the top of `logic.ts` or in `submitWindow`: the 15 and 5 minute warnings, the 10% view gap, the 34 credits and the 10 GB limit.
 
+## Hiding or deleting a campaign
+
+- **Hide** takes a campaign, its clips, posts, views and pay off every screen, totals included. Only Channels still lists its live videos, since it shows what's on YouTube. Nothing is lost, and Campaigns lists it under Hidden to show it again. Its folder isn't watched and none of its clips can be queued while it's hidden. Claude still sees it in `state`, with `hidden: true`.
+- **Hide on Channels** leaves single videos off that screen and out of its sums. They stay on YouTube and keep their counts, and the line under the list shows them again.
+- **Delete** removes it for good with its rules, clips, posts, views and payments, after you type its name. A copy of the database goes to `data/backups` first. The videos on the Mac and anything live on a channel stay.
+- Both are refused while one of its posts still has to go out, or went live in the last day without being submitted.
+
 ## Campaign budget
 
 Claude reads each active campaign's budget from its Content Rewards page on a posting run when the last reading is over 3 hours old and saves what's used and the total. Under 70% used is plenty, so keep posting. From 70% it's getting low, from 90% it's almost gone, and at 100% posting more earns nothing. A reading over 5 hours old is shown as old.
@@ -121,4 +129,16 @@ Clip Ops starts Claude's posting runs itself (since 2026-12-06; it replaced a Cl
 - The wake times come from the posts, so approving, moving or cancelling a post changes the next wake at once. Nothing has to be written down by Claude.
 - One run at a time, 2 minutes apart. A run going for over 100 minutes is stopped. After 2 runs for the same thing it gives up and notifies you.
 - It doesn't start a run while under 15% of the Mac's memory is free; it tries again 30 seconds later.
+- Before each run it opens the Chrome profiles the run needs, in the background: Content Rewards' and every channel posting in the next 2 hours (`profilesToOpen`), A profile's Claude extension is only linked while it has a window, and Chrome only reopens the profiles that were open when it quit. Only profiles that aren't open get a plain new window (Chrome keeps an open profile's files open, so `lsof` tells which are), and then it waits 10 seconds. A profile that's already open gets nothing.
 - Each run is `claude --chrome -p` with `server/run.md`, in Auto mode, at low priority. Its log is in `data/runs/`. Settings, Posting runs, shows the next wake and the latest runs, and turns it off.
+
+## Showing the analytics
+
+Campaigns look at a post's analytics while it's pending, and some reject a post until you send a screen recording of them. So every submitted post that's still pending is read, and every post rejected that way. Only a rejection whose reason mentions a screen recording and analytics counts; any other rejection is final. Only those rejected ones count as held money on the clip.
+
+- **Not checked yet**: waits for the Check analytics button.
+- **No data / not enough tier 1**: YouTube shows no countries or Shorts traffic yet, or tier 1 is under the minimum. Read again once a calendar day, from 10:00, at most two tries a day, and not when a post is due within 45 minutes.
+- **Ready to record**: at least 30% of the views come from tier 1 (United States, United Kingdom, Canada, Australia, New Zealand; both are yours to change) and the Shorts feed share is known. The US share is shown beside it, because XSHOT's brief asks for 30% US.
+- **Recorded**: Claude films it on this Mac when you press Record: only YouTube Studio in that channel's own profile, from the channel's dashboard to the last country. It needs 35% free memory and a window without other tabs, and never films your main profile. A file you made yourself, on the phone or here, can be added too. Then **Sent** when you say so.
+
+The total uses YouTube's full country list (Advanced mode, the 50 biggest), not the top 5 on the Audience tab. When the campaign ends or is hidden, nothing is read any more. A recording never replaces an older file and is never taken for a clip.

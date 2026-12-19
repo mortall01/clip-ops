@@ -1,0 +1,32 @@
+/* The BloxClips tracker, a page of its own. Paid money is blue, money still to come a lighter blue. */
+.bx { margin: 0 auto; max-width: 1240px; } .bx > * + * { margin-top: var(--s4); } .bx a { color: inherit; text-decoration-color: color-mix(in srgb, var(--ink-2) 60%, transparent); text-underline-offset: 3px; } .bx a:hover { color: var(--accent-2); }
+.bx-miss { background: linear-gradient(135deg, color-mix(in srgb, var(--urgent) 14%, transparent), transparent 70%); } .bx-miss b { color: var(--urgent); }
+.bx-facts ul { display: grid; gap: var(--s2); margin-top: var(--s3); } .bx-facts li { padding-left: 16px; position: relative; max-width: 78ch; } .bx-facts li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-2); }
+.bx-table { min-width: 900px; } .bx-table td { vertical-align: top; } .bx-video { width: 34%; max-width: 360px; } .bx-video a { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bx-note { display: block; color: var(--urgent); margin-top: 2px; } .bx-sub { display: block; white-space: nowrap; }
+.bx-bar { display: flex; gap: 2px; height: 6px; width: 92px; margin: 6px 0 0 auto; border-radius: 3px; overflow: hidden; background: var(--line); } .bx-bar i { display: block; min-width: 2px; }
+.paid { background: var(--accent); } .unpaid { background: color-mix(in srgb, var(--accent) 45%, #fff); }
+.bx-key { display: flex; flex-wrap: wrap; gap: 4px var(--s4); margin: var(--s2) 0; } .bx-key i { display: inline-block; width: 14px; height: 6px; border-radius: 3px; margin-right: 6px; vertical-align: 2px; } .bx-key i:not([class]) { background: var(--line); }
+.bx-edit { border: 0; background: none; color: var(--ink-2); padding: 6px; border-radius: 8px; } .bx-edit:hover { background: var(--track); color: var(--ink); } .bx-edit svg.i { width: 16px; height: 16px; display: block; }
+.bx-open form { align-items: end; } .bx-open .field { width: 130px; } .bx-add { margin-top: var(--s4); }
+.bx-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .bx-dot { fill: var(--accent); stroke: var(--sheet); stroke-width: 2; } .bx-plot { margin-top: var(--s3); } .bx-plot svg { display: block; width: 100%; height: auto; } .bx-plot .grid { stroke: var(--line); stroke-width: 1; }
+.bx-sum { margin-top: var(--s3); } .bx-foot { padding-bottom: var(--s5); }
+.bx .toast.bad { background: var(--urgent); color: #fff; }
+.bx-partner { min-width: 560px; } .bx-partner .bx-video { width: 50%; max-width: 460px; }
+@media (max-width: 760px) { .bx-partner { min-width: 0; } .bx-partner th, .bx-partner td { padding-left: 4px; padding-right: 4px; } .bx-partner .bx-video { width: auto; max-width: none; } .bx-partner .bx-video a { white-space: normal; } .bx-partner .bx-open form { flex-wrap: wrap; } }
+@media (max-width: 760px) { .bx-partner .bx-sub { white-space: normal; } }
+.bx > .state { width: fit-content; margin: 12px 0 0 12px; white-space: normal; } @media (max-width: 720px) { .bx > .state { margin-left: 0; } }
+
+.bx-day { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); } .bx-day > div { display: grid; gap: 4px; align-content: start; } .bx-day b { font-size: 1.7rem; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; } .bx-day b small { font-size: var(--t-small); font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
+.bx-daily .mdays { max-height: 300px; } .bx-daily .mdays .est rect { opacity: .5; } @media (max-width: 760px) { .bx-day { grid-template-columns: minmax(0, 1fr); } }
+
+.bx-sumup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s3); margin: var(--s2) 0 var(--s3); } .bx-sumup b { font-size: 2.4rem; font-weight: 750; letter-spacing: -.025em; line-height: 1.1; }
+.bx-earned td { vertical-align: top; } .bx-earned td > span { display: block; } .bx-earned tr:last-child td { border-bottom: 0; } @media (max-width: 760px) { .bx-earned th, .bx-earned td { padding-left: 4px; padding-right: 4px; } }
+@media (max-width: 760px) { .bx .split { order: 0; margin-top: var(--s4); } } .bx-earned th:first-child, .bx-earned td:first-child { padding-left: 0; } .bx-earned th:last-child, .bx-earned td:last-child { padding-right: 0; }
+/* The radar: other people's ForgeGUI videos */
+.bx-radar-sum { display: grid; gap: 4px; } .bx-people { min-width: 480px; } .bx-people .plat { margin-left: 6px; }
+.bx-radar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s4) var(--s3); }
+.bx-radar-grid li { display: grid; gap: 4px; align-content: start; min-width: 0; } .bx-radar-grid li > span { overflow-wrap: anywhere; }
+.bx-radar-pic { position: relative; display: grid; place-items: center; aspect-ratio: 9 / 16; border-radius: 10px; overflow: hidden; background: var(--track); }
+.bx-radar-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bx-radar-views { position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 8px; background: rgb(0 0 0 / .7); color: #fff; font-weight: 700; font-size: var(--t-small); }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import * as L from '../../logic/logic.ts';
 import { Btn, Frame, I, NAME, Plat, PostActions, PostState, Stat, Tag, clock, money, num, useApp, useFind, usd } from './parts.tsx';
 import { Help, HelpButton, StepButton, nextStep } from './Guide.tsx';
+import { MoneyBoard } from './Money.tsx';
 
 export const Headline = ({ acts, step }: { acts: L.Action[]; step?: string }) => {
   const s = acts.filter(a => a.kind === 'submit'), n = (k: string) => acts.filter(a => a.kind === k).length, many = (x: number, t: string) => `${x} ${t}${x > 1 ? 's' : ''}`;
@@ -45,7 +46,7 @@ function Todo({ a }: { a: L.Action }) {
 export function Today() {
   const { s, now } = useApp(), { world: w, mac, box } = s, acts = L.nextActions(w, now), m = money(w, w.posts, now), where = box && L.pickRenderer({ box, mac }), step = nextStep(w), making = w.clips.filter(c => c.status === 'rendering');
   return <><header className="head row between"><Headline acts={acts} step={step?.title} /><HelpButton id="today" /></header><Help id="today" />
-    {w.posts.length > 0 && <Stats />}{w.accounts.length > 0 && <Timeline />}
+    {w.posts.length > 0 && <Stats />}{w.posts.some(p => p.postedAt) && <MoneyBoard />}{w.accounts.length > 0 && <Timeline />}
     <div className="split"><section className="sheet"><h2>Do next</h2><ul>{acts.length ? acts.map(a => <Todo key={`${a.kind}-${a.postId ?? ''}-${a.clipId ?? ''}-${a.accountId ?? ''}-${a.campaignId ?? ''}`} a={a} />) : <li className="stack tight" style={{ marginTop: 12 }}>{step ? <><h3>{step.title}</h3><p className="quiet">{step.text}</p><StepButton s={step} /></> : <p className="empty">Nothing needs you. Add a finished video on the Clips screen.</p>}</li>}</ul></section>
       <div className="stack"><section className="sheet stack"><h2>Money</h2><dl className="pairs"><dt>Paid so far</dt><dd className="num">{usd(m.paid)}</dd><dt>Approved, still to come</dt><dd className="num">{usd(m.owed)}</dd><dt>In review, if approved</dt><dd className="num">{usd(m.review)}</dd></dl></section>
         <section className="sheet stack"><h2>{box ? 'Rendering' : 'This Mac'}</h2>{making.length > 0 && <p>{making.map(c => `“${c.title}”`).join(', ')} rendering.</p>}<dl className="pairs">{where && box && <><dt>Next clip goes to</dt><dd>{{ box: 'box', mac: 'This Mac', wait: 'Waiting' }[where.where]}</dd><dt>box time left</dt><dd className="num">{Math.floor(box.credits / 200)} h</dd></>}<dt>Mac disk free</dt><dd className="num">{mac.freeGb} GB</dd><dt>Mac power</dt><dd>{mac.onBattery ? 'Battery' : 'Plugged in'}</dd></dl>{box && <p className="small quiet">box checked {new Date(box.at).toDateString() === new Date(now).toDateString() ? 'today at ' + clock(box.at) : new Date(box.at).toLocaleDateString('en-GB')}</p>}</section></div></div></>;

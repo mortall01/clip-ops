@@ -80,11 +80,12 @@ test('automatic rule checks', () => {
   assert.deepEqual([L.autoCheck('caption:#DEMO', c('Hi\n#demo.')), L.autoCheck('caption:#DEMO', c('#DEMOfan')), L.autoCheck('seconds:20-60', c('', 61)), L.autoCheck('seconds:20-60', c('', null)), L.autoCheck(null, c(''))],
     ['pass', 'fail', 'fail', 'unsure', null]);
 });
-test('daily gains come from running totals', () => {
+test('views over time: growth between two readings is spread evenly, not put on the day it was read', () => {
   const w = { campaigns: [], accounts: [acc(1, 'youtube')], clips: [], posts: [post()] }, d = [0, 1, 2].map(k => now + k * L.DAY);
   const at = (k: number, views: number) => ({ postId: 1, views, at: d[0] + k * L.DAY });
-  assert.deepEqual(L.dailyGains([at(-.5, 100), at(.2, 150), at(.9, 180), at(2.1, 500)], w, d).youtube, [80, 0, 320]);
-  assert.deepEqual(L.viewTotals([at(-.5, 100), at(.2, 150), at(.9, 180), at(2.1, 500)], w, d).youtube, [180, 180, 500], 'the total at the end of each day');
+  assert.deepEqual(L.dailyGains([at(-.5, 100), at(.2, 150), at(.9, 180), at(2.1, 500)], w, d).youtube, [207, 266, 27]); // posted at the start of day 0; the reading before it doesn't count
+  assert.deepEqual(L.viewTotals([at(-.5, 100), at(.2, 150), at(.9, 180), at(2.1, 500)], w, d).youtube, [207, 473, 500], 'the total at the end of each day');
+  assert.deepEqual(L.viewTotals([at(.2, 150)], w, d, d[1] + L.DAY / 2).youtube, [150, 150, 150], 'today ends now, and nothing comes after the latest reading');
 });
 test('most urgent action comes first and missed windows are left out', () => {
   const w = { campaigns: [camp()], accounts: [acc(1, 'youtube'), acc(2, 'tiktok')], clips: [clip({ status: 'approved' }), clip({ id: 2 })],
@@ -103,6 +104,10 @@ test('board and money stages', () => {
   assert.equal(L.boardColumn(c, w(post({ submittedAt: now, platformViews: 4999 })), now), 'submitted');
   assert.equal(L.boardColumn(c, w(post({ submittedAt: now, platformViews: 5000 })), now), 'printing');
   assert.equal(L.boardColumn(c, w(post({ submittedAt: now, platformViews: 9000, crViews: 4000 })), now), 'submitted', 'their count decides');
+  const held = (o = {}) => post({ submittedAt: now, platformViews: 5000, review: 'rejected', reviewNote: 'send a clear screen recording of your analytics', ...o });
+  assert.deepEqual([held(), held({ platformViews: 4999 }), held({ reviewNote: 'Not approved' }), held({ review: 'deleted' }), held({ postedAt: now - 99 * L.DAY, submittedAt: now - 99 * L.DAY })].map(p => L.boardColumn(c, w(p), now)),
+    ['printing', 'closed', 'closed', 'closed', 'closed'], 'only a rejection that waits for analytics stays in Printing');
+  assert.equal(L.moneyStage(held(), camp(), now), 'lost', 'it counts as no money until it is approved again');
   assert.equal(L.boardColumn(c, w(post({ postedAt: now - L.HOUR })), now), 'closed');
   const s = (o: object) => L.moneyStage(post({ submittedAt: now, review: 'approved', ...o }), camp(), now);
   assert.deepEqual([s({ review: 'pending' }), s({ crViews: 4999 }), s({ crViews: 10000 }), s({ crViews: 10000, paidUsd: 5.85 }), s({ review: 'rejected' })],
@@ -134,6 +139,23 @@ test('expected pay here matches the database view', () => {
   const rows = db.prepare('SELECT post_id, expected_net_usd e FROM post_results').all() as any[];
   assert.equal(rows.length, id);
   for (const r of rows) assert.equal(r.e, want.get(r.post_id), `post ${r.post_id}`);
+});
+
+test('a rate change keeps the old rate for clips submitted before it, here and in the database view', () => {
+  const cut = Date.UTC(2026, 11, 17, 8), c = camp({ payModel: 'cpm', rateUsd: 1, minViews: 1000, maxPayUsd: null, feePct: 10, earlierRates: [{ before: cut, usd: 0.75 }] });
+  const at = (ms: number | null) => post({ review: 'approved', crViews: 10000, platformViews: 10000, submittedAt: ms });
+  assert.equal(L.expectedNet(at(cut - 1), c), 6.75, 'before the change: $0.75');
+  assert.equal(L.expectedNet(at(cut), c), 9, 'from the change on: $1');
+  assert.equal(L.expectedNet(at(null), c), 9, 'not submitted yet: today\'s rate');
+  assert.equal(L.payAt(10000, c, at(cut - 1)), 6.75);
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  db.exec("INSERT INTO accounts(id,platform,handle) VALUES(1,'youtube','a'),(2,'youtube','b')");
+  db.exec(`INSERT INTO campaigns(id,name,pay_model,rate_usd,min_views,earlier_rates) VALUES(1,'x','cpm',1,1000,'[{"before":"2026-12-17 08:00:00","usd":0.75}]')`);
+  db.exec("INSERT INTO clips(id,campaign_id,title) VALUES(1,1,'t')");
+  db.exec("INSERT INTO posts(id,clip_id,account_id,review,submitted_at) VALUES(1,1,1,'approved','2026-12-17 07:59:59'),(2,1,2,'approved','2026-12-17 08:00:00')");
+  db.exec("INSERT INTO view_snapshots(post_id,source,views) VALUES(1,'content_rewards',10000),(2,'content_rewards',10000)");
+  assert.deepEqual((db.prepare('SELECT expected_net_usd e FROM post_results ORDER BY post_id').all() as any[]).map(r => r.e), [6.75, 9]);
 });
 
 const vid = (o = {}): L.ChannelVideo => ({ accountId: 1, videoId: 'v', file: 'A.mp4', title: 't', privacy: 'public', publishedAt: now, views: 5, seenAt: now, ...o });
@@ -203,4 +225,49 @@ test('the watchdog wakes before each timed post, for a half-done post, and for a
   const live = post({ id: 7, postedAt: at(-3), dueAt: at(-3) });
   assert.deepEqual(L.wakes(w([live]), now).map(x => [x.key, x.at]), [['7:submit', at(5)]], 'unsubmitted 8 minutes after going public');
   assert.deepEqual(L.wakes(w([{ ...live, failNote: 'Not linked' }, { ...live, id: 8, submittedAt: now }, { ...live, id: 9, postedAt: at(-40) }]), now), [], 'a run said it can\'t, it\'s done, or the window closed');
+});
+
+test('money comes from view growth: straight lines between counts, paid only past the minimum', () => {
+  const c = camp({ rateUsd: 1, minViews: 1000, maxPayUsd: 600, feePct: 10 }), H = L.HOUR;
+  assert.equal(L.payAt(999, c), 0, 'below the minimum: nothing');
+  assert.equal(L.payAt(2000, c), 1.8, '$1 per 1,000, less 10%');
+  const p = post({ postedAt: now - 48 * H, platformViews: 4000, review: 'pending' });
+  const snaps = [{ postId: 1, views: 2000, at: now - 24 * H }, { postId: 1, views: 4000, at: now }];
+  assert.equal(L.viewsAt(p, snaps, now - 36 * H), 1000, 'halfway between going up (0) and the first count');
+  assert.equal(L.viewsAt(p, snaps, now + H), 4000, 'flat after the latest count');
+  const w = { campaigns: [c], accounts: [acc(1, 'youtube')], clips: [clip({ status: 'approved' })], posts: [p] } as L.World, b = L.moneyBoard(w, snaps, now);
+  assert.equal(b.views24, 2000); assert.equal(Math.round(b.day * 100) / 100, 1.8, '2,000 views in a day on a clip past the minimum');
+  assert.equal(b.over1k, 1); assert.deepEqual(b.growing.map(x => [x.gained, x.pct]), [[2000, 100]]);
+  assert.equal(Math.round(b.days.reduce((n, d) => n + d.usd, 0) * 100) / 100, 3.6, 'the 14 days add up to what it earns in all');
+  assert.equal(L.moneyBoard({ ...w, posts: [{ ...p, review: 'deleted' }] }, snaps, now).day, 0, 'a deleted clip earns nothing');
+});
+
+test('a run opens Content Rewards\' profile and those of channels posting within 2 hours', () => {
+  const a = (id: number, dir: string | null, route: L.Route | null = null): L.Account => ({ ...acc(id, 'youtube'), chromeProfile: dir, route });
+  const q = (id: number, accountId: number, dueAt: number, o = {}) => post({ id, accountId, status: 'queued', postedAt: null, url: null, dueAt, ...o });
+  const w: L.World = { campaigns: [camp()], clips: [clip()], whop: { chromeName: 'me', chromeProfile: 'Profile 1', user: 'me', auto: true, linked: [], seenAt: null },
+    accounts: [a(1, 'Profile 2'), a(2, 'Profile 6'), a(3, 'Profile 2'), a(4, 'Profile 7', 'manual'), a(5, null)],
+    posts: [q(1, 1, now + 30 * L.MIN), q(2, 2, now + 3 * L.HOUR), q(3, 3, now + L.HOUR), q(4, 4, now), q(5, 5, now), post({ id: 6, accountId: 2 })] };
+  assert.deepEqual(L.profilesToOpen(w, now), ['Profile 1', 'Profile 2']);
+  assert.deepEqual(L.profilesToOpen(w, now, true), ['Profile 1', 'Profile 2', 'Profile 6']);
+  assert.deepEqual(L.profilesToOpen({ ...w, posts: [] }, now), ['Profile 1']);
+});
+
+test('a post rejected for its analytics is read, then recorded once its audience is good enough', () => {
+  const why = 'send a clear screen recording of your analytics for your clip in Whop support chat.', rule = L.PROOF;
+  const an = (o = {}): L.Analytics => ({ postId: 1, submissionId: 'abcd1234', checkedAt: now - L.DAY, views: 900, shortsPct: 93.4, countries: [['United States', 26.2], ['India', 11.4], ['United Kingdom', 8.6]], recording: null, recordedAt: null, sentAt: null, ...o });
+  const w = (a: L.Analytics[] = [], p = {}, c = {}) => ({ campaigns: [camp(c)], accounts: [acc(1, 'youtube')], clips: [clip({ status: 'approved' })], posts: [post({ review: 'rejected', reviewNote: why, submittedAt: now, ...p })], analytics: a }) as L.World;
+  const state = (a?: L.Analytics[], p = {}) => { const q = w(a, p); return L.proofState(q.posts[0], q, rule); };
+  assert.equal(state([], { reviewNote: 'Not approved: the campaign ran out of budget' }), null, 'another reason is a real rejection');
+  assert.equal(state([], { review: 'approved' }), null);
+  assert.deepEqual([state([], { review: 'pending' }), state([], { review: 'pending', submittedAt: null }), state([], { review: 'pending', status: 'queued' })], ['new', null, null], 'a submitted pending post is read too');
+  assert.equal(L.rejectedForProof(w([], { review: 'pending' }).posts[0]), false);
+  assert.deepEqual([state(), state([an()]), state([an({ countries: [['United States', 20], ['India', 60]] })]), state([an({ countries: [] })]), state([an({ shortsPct: null })])], ['new', 'ready', 'low', 'waiting', 'waiting']);
+  assert.deepEqual([state([an({ recording: '/x.mp4' })]), state([an({ recording: '/x.mp4', sentAt: now })])], ['recorded', 'sent']);
+  assert.deepEqual([L.tier1Pct(an(), rule), L.usPct(an()), L.tier1Pct(an({ countries: [] }), rule)], [34.8, 26.2, null]);
+  assert.equal(L.tier1Pct(an({ countries: [['United States', 30]] }), rule), 30); assert.equal(state([an({ countries: [['United States', 30]] })]), 'ready', 'exactly 30% is enough');
+  const low = { countries: [['India', 80]] as [string, number][] }, daily = (a: L.Analytics[], c = {}) => L.proofDaily(w(a, {}, c), rule, now).length;
+  assert.deepEqual([daily([an(low)]), daily([an({ countries: [] })]), daily([an({ ...low, checkedAt: now })]), daily([]), daily([an()])], [1, 1, 0, 0, 0], 'once a day, never the new or the ready ones');
+  assert.deepEqual([daily([an(low)], { status: 'ended' }), daily([an(low)], { hidden: true })], [0, 0], 'only while the campaign is live');
+  assert.equal(L.proofToCheck(w(), rule).length, 1); assert.equal(L.proofToRecord(w([an()]), rule).length, 1); assert.equal(L.proofToRecord(w([an()], {}, { status: 'ended' }), rule).length, 0);
 });

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import * as L from '../../logic/logic.ts';
 import { I, NAME, Plat, Tag, day, media, num, useApp, useFind, usd } from './parts.tsx';
 
-const MONEY: Record<L.MoneyStage, string> = { not_submitted: 'Not submitted', in_review: 'In review', below_minimum: 'Under the minimum', owed: 'Approved, not fully paid', paid: 'Paid so far', lost: 'Lost' };
+const MONEY: Record<L.MoneyStage, string> = { not_submitted: 'Not submitted', in_review: 'In review', below_minimum: 'Approved, under the minimum', owed: 'Approved', paid: 'Approved and paid', lost: 'Lost' };
 const TABS = { all: 'All', approved: 'Approved', pending: 'In review', rejected: 'Rejected', deleted: 'Deleted', not_submitted: 'Not submitted' } as const;
 type Tab = keyof typeof TABS;
 const SORT = { new: 'Newest first', views: 'Most views', money: 'Most expected' } as const;
@@ -15,14 +15,14 @@ const ytId = (url: string | null | undefined) => /(?:shorts\/|v=|youtu\.be\/)([\
 const views = (p: L.Post) => p.platformViews ?? p.crViews ?? null;
 
 function Status({ p, c }: { p: L.Post; c: L.Campaign }) {
-  const { now } = useApp(), k = L.moneyStage(p, c, now);
-  return <Tag tone={k === 'paid' ? 'good' : k === 'lost' ? 'urgent' : ''} icon={k === 'paid' ? 'check' : k === 'lost' ? 'x' : undefined}>{k === 'lost' ? p.review === 'rejected' ? 'Rejected' : p.review === 'deleted' ? 'Deleted' : 'Missed the window' : MONEY[k]}</Tag>;
+  const { now } = useApp(), k = L.moneyStage(p, c, now), ok = p.review === 'approved' && k !== 'lost';
+  return <Tag tone={ok ? 'good' : k === 'lost' ? 'urgent' : ''} icon={ok ? 'check' : k === 'lost' ? 'x' : undefined}>{k === 'lost' ? p.review === 'rejected' ? 'Rejected' : p.review === 'deleted' ? 'Deleted' : 'Missed the window' : MONEY[k]}</Tag>;
 }
 
 /** One post as Content Rewards shows a submission: the campaign on top, the video, then views and what it earns. */
 function Card({ p }: { p: L.Post }) {
-  const { clip } = useApp(), { clipOf, campOf, accOf } = useFind(), c = clipOf(p), camp = campOf(c), a = accOf(p), g = L.viewGap(p), id = ytId(p.url), [play, setPlay] = useState(false), [miss, setMiss] = useState(0), gone = p.review === 'deleted', file = c.hasFile && miss === 0;   // miss: 1 = the file's picture failed, 2 = YouTube's too
-  return <article className={`pcard ${gone ? 'gone' : ''}`}>
+  const { clip, go, s: { world: w, proof: x } } = useApp(), { clipOf, campOf, accOf } = useFind(), proof = L.proofState(p, w, x.rule), c = clipOf(p), camp = campOf(c), a = accOf(p), g = L.viewGap(p), id = ytId(p.url), [play, setPlay] = useState(false), [miss, setMiss] = useState(0), gone = p.review === 'deleted', file = c.hasFile && miss === 0;   // miss: 1 = the file's picture failed, 2 = YouTube's too
+  return <article className={`pcard ${gone ? 'gone' : p.review === 'approved' ? 'won' : ''}`}>
     <header><span className="camp-logo" aria-hidden="true">{camp.name.slice(0, 1)}</span><div><b title={camp.name}>{camp.name}</b><span className="row small"><span className="pay"><I n="eye" />{PAY[camp.payModel] ?? camp.payModel}</span><span className="quiet">{day(p.postedAt!)}, {new Date(p.postedAt!).getFullYear()}</span></span></div></header>
     <div className="pvid">{play && file ? <video src={media('video', c)} poster={media('poster', c)} controls autoPlay playsInline />
       : <button className="pposter" aria-label={file ? `Play ${c.title}` : `${c.title}, the video file isn't on this Mac`} onClick={() => file ? setPlay(true) : clip(c.id)}>{file ? <img src={media('poster', c)} alt="" loading="lazy" onError={() => setMiss(1)} /> : id && miss < 2 ? <img src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setMiss(2)} /> : <span className="ptitle">{c.title}</span>}{file && <span className="pplay"><I n="play" /></span>}</button>}
@@ -32,6 +32,7 @@ function Card({ p }: { p: L.Post }) {
       <div className="pnums"><span><b className="num">{num(views(p))}</b> views</span>{p.crViews != null && <span className="small quiet" title="Views counted by Content Rewards">CR <b className="num">{num(p.crViews)}</b></span>}</div>
       {g?.state === 'check' && <span className="where soon" title={`Content Rewards counts ${num(g.gap)} fewer views than the platform`}><I n="warn" /><span>Content Rewards counts {g.pct}% fewer</span></span>}
       <span className="small quiet num">Expected {usd(L.expectedNet(p, camp))} · Paid {usd(p.paidUsd)}</span>
+      {proof && <button className="btn main" onClick={() => go('analytics')}>{proof === 'ready' ? 'Record analytics' : proof === 'recorded' ? 'Recording is ready' : proof === 'sent' ? 'Recording sent' : 'Check analytics'}</button>}
       <div className="pacts"><button className="btn" onClick={() => clip(c.id)}>View details</button>{p.url && <a className={`btn icon-btn ${a.platform}`} href={p.url} target="_blank" rel="noreferrer" aria-label={`Open ${c.title} on ${NAME[a.platform]}`} title={`Open on ${NAME[a.platform]}`}><I n={a.platform} /><I n="arrowup" /></a>}</div></div>
   </article>;
 }

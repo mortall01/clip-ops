@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from './store.ts';
 import { parseFeed } from './feeds.ts';
+import * as L from '../logic/logic.ts';
 import { DAY, HOUR, MIN, channelSum, linkedOnWhop, nextRunStep, paidOn, submitBlocker, viewGap } from '../logic/logic.ts';
 
 function setup() {
@@ -195,6 +196,9 @@ test('the app keeps channel numbers by itself, and what they gained in a day', (
   const sum = channelSum(ch(t0 + 25 * HOUR).videos, t0 + 25 * HOUR); assert.deepEqual([sum.views, sum.gained, sum.partial, sum.week, sum.average], [250, 145, false, 1, 125]);
   s.act('feed.save', { ref: REF, error: 'YouTube couldn\'t be reached.' }, [], t0 + 26 * HOUR); assert.deepEqual([ch(t0 + 26 * HOUR).videos.length, ch(t0 + 26 * HOUR).error], [2, 'YouTube couldn\'t be reached.'], 'a failed try keeps the old numbers');
   save([item('newnewnewne', 95, t0 - HOUR)], t0 + 27 * HOUR); assert.deepEqual([ch(t0 + 27 * HOUR).videos.length, ch(t0 + 27 * HOUR).error], [1, null]); assert.equal(s.world().videos!.length, 0, 'it never says what Claude saw on the channel');
+  // a video can be left off the screen, and stays off after the next reading
+  s.act('channel.hide', { videoIds: ['newnewnewne'] }); save([item('newnewnewne', 99, t0 - HOUR)], t0 + 28 * HOUR); assert.equal(ch(t0 + 28 * HOUR).videos[0].hidden, true);
+  assert.throws(() => s.act('channel.hide', { videoIds: ['nothere'] }), /isn't on the Channels/); s.act('channel.hide', { videoIds: ['newnewnewne'], hidden: false }); assert.equal(ch(t0 + 28 * HOUR).videos[0].hidden, false);
   // a channel you only watch can't be posted to
   const W = 'UC' + 'b'.repeat(22); assert.throws(() => s.act('watch.add', { channel: 'https://www.youtube.com/@name' }), /no channel id/); assert.throws(() => s.act('watch.add', { channel: REF }), /already here/);
   s.act('watch.add', { channel: `https://studio.youtube.com/channel/${W}/videos/short` }); assert.deepEqual([s.channels().map(c => c.accountId), s.world().accounts.length], [[yt, null], 2]);
@@ -225,4 +229,62 @@ test('night slots: a plan is checked, a clip is approved into the next slot, and
   assert.ok(slots.includes(p.dueAt!) && p.dueAt! > now + 15 * MIN && p.accountId === yt && p.route === 'chrome');
   s.act('clip.reopen', { id }); s.act('clip.check', { id, ruleId: 'rest', result: 'pass' }); s.act('clip.approve', { id, accountIds: [yt] }); assert.equal(s.world().posts[0].dueAt, null);
   assert.deepEqual(s.act('night.fill', {}).placed.length, 1); assert.ok(slots.includes(s.world().posts[0].dueAt!)); assert.deepEqual(s.act('night.fill', {}).placed, []);
+});
+
+test('a campaign can be hidden and shown, or deleted for good, but not while a post still needs something', () => {
+  const { s, c, yt } = setup(), other = s.act('campaign.save', { name: 'Other' }).id; s.act('rules.confirm', { campaignId: c });
+  const id = s.act('clip.file', { campaignId: c, file: 'DEMO 07 - Test.mp4' }).id, hidden = () => s.world().campaigns.find(x => x.id === c)!.hidden; s.act('clip.check', { id, ruleId: 'rest', result: 'pass' });
+  s.act('clip.approve', { id, accountIds: [yt] }); const p = s.world().posts[0].id;
+  assert.throws(() => s.act('campaign.hide', { id: c }), /still has to go out/); assert.throws(() => s.act('campaign.delete', { id: c, name: 'C' }), /still has to go out/);
+  s.act('post.start', { id: p }); s.act('post.live', { id: p, url: 'https://www.youtube.com/shorts/abcdefghijk' }); assert.throws(() => s.act('campaign.hide', { id: c }), /submitted/);
+  s.act('post.submitted', { id: p }); s.act('post.views', { id: p, source: 'platform', views: 10 }); s.act('post.payout', { id: p, netUsd: 2 });
+  s.act('campaign.hide', { id: c }); assert.equal(hidden(), true); assert.equal(s.world().posts.length, 1);
+  assert.throws(() => s.act('clip.add_channels', { id, accountIds: [2] }), /hidden/); s.act('campaign.hide', { id: c, hidden: false }); assert.equal(hidden(), false);
+  assert.throws(() => s.act('campaign.delete', { id: c }), /Type the campaign's name/); s.act('campaign.delete', { id: c, name: 'C' });
+  const w = s.world(); assert.deepEqual([w.campaigns.map(x => x.id), w.clips.length, w.posts.length, w.accounts.map(a => a.campaignIds)], [[other], 0, 0, [[], []]]);
+  for (const t of ['rules', 'clip_checks', 'view_snapshots', 'payouts']) assert.equal(s.one(`SELECT COUNT(*) n FROM ${t}`)!.n, 0);
+});
+
+test('a post rejected for its analytics goes from its reason to a recording that is never taken for a clip', () => {
+  const { s, c, yt } = setup(), no = (a: string, d: object, why: RegExp) => assert.throws(() => s.act(a, d), why), dir = s.world().campaigns[0].folder!, url = 'https://youtube.com/shorts/wjmAOTPUqVY', reason = 'send a clear screen recording of your analytics for your clip in Whop support chat.';
+  const id = s.act('clip.file', { campaignId: c, file: 'DEMO 07 - Test.mp4' }).id; s.act('rules.confirm', { campaignId: c }); s.act('clip.check', { id, ruleId: 'rest', result: 'pass' }); s.act('clip.approve', { id, accountIds: [yt] });
+  const post = s.world().posts[0].id, state = () => L.proofState(s.world().posts[0], s.world(), s.proofRule()); s.act('post.start', { id: post }); s.act('post.live', { id: post, url });
+  no('analytics.rejected', { url, submissionId: '9fbed388', reason }, /Submit the link/); no('analytics.save', { id: post, countries: {} }, /isn't waiting/); s.act('post.submitted', { id: post }); assert.equal(state(), 'new', 'a pending post is read too');
+  no('analytics.found', { url, submissionId: 'no id' }, /isn't a submission id/); s.act('analytics.found', { url, submissionId: '6c430722' }); assert.equal(s.world().posts[0].review, 'pending'); assert.equal(L.proofOf(s.world().posts[0], s.world())!.submissionId, '6c430722');
+  no('analytics.rejected', { url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', submissionId: '9fbed388', reason }, /isn't one of your posts/); no('analytics.rejected', { url, submissionId: 'no id', reason }, /isn't a submission id/);
+  s.act('analytics.rejected', { url: 'https://www.youtube.com/watch?v=wjmAOTPUqVY', submissionId: '9fbed388', reason }); assert.equal(state(), 'new'); assert.equal(s.world().posts[0].review, 'rejected');
+  assert.deepEqual(s.act('analytics.save', { id: post, views: 900, shortsPct: null, countries: {} }), { state: 'waiting', tier1: null });
+  no('analytics.save', { id: post, countries: { India: 120 } }, /Countries look like/); no('analytics.save', { id: post, countries: { India: 60, 'United States': 60 } }, /more than 100/);
+  assert.equal(s.act('analytics.save', { id: post, views: 950, shortsPct: 93, countries: { India: 60, 'United States': 29.9 } }).state, 'low');
+  assert.equal(s.act('analytics.save', { id: post, views: 990, shortsPct: 93, countries: { India: 50, 'United States': 25, Canada: 6 } }).state, 'ready');
+  s.act('analytics.rule', { minPct: 40, tier1: 'United States, Canada' }); assert.equal(state(), 'low'); no('analytics.rule', { minPct: 0, tier1: ['x'] }, /between/); s.act('analytics.rule', { minPct: 30, tier1: ['United States', 'Canada'] });
+  const file = s.proofFile(post); assert.match(file, /Analytics recordings\/.+ - 9fbed388 - @y\.mp4$/); no('analytics.recorded', { id: post, file }, /isn't there/); no('analytics.sent', { id: post }, /Record it first/);
+  mkdirSync(join(dir, 'Analytics recordings')); writeFileSync(file, 'x'); s.act('analytics.recorded', { id: post, file }); assert.equal(state(), 'recorded');
+  assert.ok(!s.files(c).some(f => f.name.includes('9fbed388'))); assert.match(s.proofFile(post), / \(2\)\.mp4$/, 'a second recording never replaces the first'); assert.match(s.proofFile(post, '.mov'), / \(2\)\.mov$/, 'nor a phone recording of another kind');
+  s.act('analytics.sent', { id: post }); assert.equal(state(), 'sent'); s.act('analytics.again', { id: post }); assert.equal(state(), 'ready'); assert.ok(existsSync(file));
+  s.act('post.review', { id: post, review: 'approved' }); assert.equal(state(), null);
+  const dev = 'a8ad2157-c683-491b-95ee-9bb2f842b5e9'; no('browser.seen', { accountId: yt, deviceId: dev }, /Set the Chrome profile/); s.act('account.save', { id: yt, chromeProfile: 'Profile 6' }); no('browser.seen', { accountId: yt, deviceId: 'Browser 2' }, /isn't a deviceId/);
+  s.act('browser.seen', { accountId: yt, deviceId: dev }); assert.equal(s.browser('Profile 6'), dev); assert.equal(s.browser('Profile 7'), null);
+});
+
+test('a renamed channel is still the one linked on Content Rewards', () => {
+  const { s, yt } = setup(), a = () => s.world().accounts.find(x => x.id === yt)!, ref = 'UCBcfU8pF2TX513Dsi-Eg5cQ';
+  s.act('whop.save', { chromeName: 'Rewards', chromeProfile: 'Profile 1', user: 'u', auto: true }); s.act('whop.sync', { accounts: [{ platform: 'youtube', handle: '@y' }] });
+  s.act('account.save', { id: yt, channelRef: ref }); s.act('account.save', { id: yt, handle: '@New' }); assert.deepEqual([a().handle, a().was, linkedOnWhop(a(), s.world())], ['@New', ['@y'], true]);
+  s.act('whop.sync', { accounts: [{ platform: 'youtube', handle: '@new' }] }); assert.equal(linkedOnWhop(a(), s.world()), true); s.act('whop.sync', { accounts: [{ platform: 'youtube', handle: '@other' }] }); assert.equal(linkedOnWhop(a(), s.world()), false);
+  s.act('account.save', { id: yt, handle: '@Another', channelRef: 'UCaaaaaaaaaaaaaaaaaaaaaa' }); assert.deepEqual(a().was, ['@y'], 'another channel is not a rename');
+});
+test('Update views saves everything Content Rewards showed in one go, or nothing', () => {
+  const { s, c, yt } = setup(); s.act('rules.confirm', { campaignId: c }); const ids = ['aaaaaaaaaaa', 'bbbbbbbbb-_'], post = (i: number) => s.world().posts[i];
+  const id = s.act('clip.file', { campaignId: c, file: 'DEMO 07 - Test.mp4' }).id; s.act('clip.save', { id, caption: 'x #DEMO' }); s.act('clip.check', { id, ruleId: 'rest', result: 'pass' }); s.act('clip.approve', { id, accountIds: [yt] });
+  s.act('post.live', { id: post(0).id, url: `https://youtube.com/shorts/${ids[0]}` }); s.act('post.submitted', { id: post(0).id });
+  const save = (list: string) => s.act('numbers.save', { list }); assert.deepEqual(s.wantedIds(), ['aaaaaaaaaaa']);
+  assert.throws(() => save(''), /empty/); assert.throws(() => save(`P:${ids[0]}:5 nonsense`), /Nothing was saved/); assert.equal(post(0).crViews, null, 'a broken list saves nothing'); assert.throws(() => save(`A:${ids[1]}:5`), /None of these/); assert.equal(s.setting('numbersSaved'), null);
+  const r = save(`A:${ids[0]}:14.9K D:${ids[1]}:3`); assert.deepEqual([r.posts, r.views, r.changed.length, r.missing.length, post(0).crViews, post(0).review], [1, 1, 1, 0, 14900, 'approved']); assert.ok(s.setting('numbersSaved') > 0);
+  assert.deepEqual([save(`R:${ids[0]}:-`).needReason, post(0).crViews, post(0).review], [[post(0).id], 14900, 'rejected'], 'no count on the page keeps the last one');
+  s.act('post.review', { id: post(0).id, review: 'rejected', note: 'why' }); save(`R:${ids[0]}:15000`); assert.equal(post(0).reviewNote, 'why', 'the same status keeps its reason');
+  const a = save(`A:${ids[0]}:15000:1.76`), b = save(`A:${ids[0]}:15000:1.76`), more = save(`A:${ids[0]}:15000:2.5`); assert.deepEqual([a.newlyPaidUsd, b.newlyPaidUsd, more.newlyPaidUsd, post(0).paidUsd], [1.76, 0, .74, 2.5], 'a payment is counted once');
+  assert.deepEqual([save(`A:${ids[0]}:15000:1`).paidLess.length, save(`A:${ids[0]}:15000:-`).noMoney.length, post(0).paidUsd], [1, 1, 2.5], 'nothing is ever taken off');
+  s.act('campaign.status', { id: c, status: 'ended' }); assert.deepEqual(s.wantedIds(), [ids[0]], 'approved clips are paid after the campaign'); save(`R:${ids[0]}:15000`); assert.equal(post(0).review, 'approved', 'the status stays as the user left it');
+  s.act('campaign.hide', { id: c }); assert.deepEqual(s.wantedIds(), []);
 });

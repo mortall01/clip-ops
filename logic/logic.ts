@@ -9,18 +9,20 @@ export interface Rule { id: number; kind: 'must' | 'must_not'; text: string; con
 export interface Campaign {
   id: number; name: string; payModel: 'cpm' | 'per_post' | 'retainer' | 'pool';
   rateUsd: number; minViews: number; maxPayUsd: number | null; feePct: number;
+  earlierRates?: { before: number; usd: number }[];   // the rate changed: clips submitted before `before` keep `usd`
   submitWithinMin: number; status: 'draft' | 'active' | 'paused' | 'ended'; rules: Rule[];
   sourceUrl?: string | null; briefText?: string | null; folder?: string | null; captionTemplate?: string | null;
   multiChannel?: boolean;   // false = one clip may go to one channel only
+  hidden?: boolean;         // off every screen until you show it again
   budgetUsd?: number | null; budgetUsedUsd?: number | null; budgetAt?: number | null;   // as Content Rewards shows it, read by a posting run when it's over 3 hours old
 }
-export interface Account { id: number; platform: Platform; handle: string; connected: boolean; campaignIds: number[]; route?: Route | null; channelRef?: string | null; chromeName?: string | null; chromeProfile?: string | null }
+export interface Account { id: number; platform: Platform; handle: string; connected: boolean; campaignIds: number[]; route?: Route | null; channelRef?: string | null; chromeName?: string | null; chromeProfile?: string | null; was?: string[] }   // was: the channel's earlier names
 /** A video that is really on a channel, as last seen. */
 export interface ChannelVideo { accountId: number; videoId: string; file: string | null; title: string; privacy: 'public' | 'unlisted' | 'scheduled' | 'private'; publishedAt: number | null; views: number | null; seenAt: number }
 /** A video as YouTube's public list of a channel shows it. */
 export interface FeedItem { videoId: string; title: string; short: boolean; publishedAt: number; views: number; likes: number | null }
 /** `gained` = views in the last 24 hours, null until the app has watched it that long. */
-export interface FeedVideo extends FeedItem { ref: string; gained: number | null }
+export interface FeedVideo extends FeedItem { ref: string; gained: number | null; hidden: boolean }   // hidden: left off the Channels screen and its sums, still on YouTube
 /** A YouTube channel on the Channels screen. No account = you only watch its numbers. */
 export interface Channel { ref: string; name: string; accountId: number | null; readAt: number | null; error: string | null; videos: FeedVideo[] }
 export interface Device { id: number; kind: 'iphone' | 'ipad' | 'mac_chrome'; name: string; ready: boolean }
@@ -44,12 +46,12 @@ export interface Post {
 }
 /** Where links are submitted. `auto` is your go-ahead for Claude to tick the requirements box and submit clips you approved. */
 export interface Whop { chromeName: string | null; chromeProfile: string | null; user: string | null; auto: boolean; linked: { platform: Platform; handle: string }[]; seenAt: number | null }
-export interface World { campaigns: Campaign[]; accounts: Account[]; clips: Clip[]; posts: Post[]; devices?: Device[]; videos?: ChannelVideo[]; whop?: Whop | null }
+export interface World { campaigns: Campaign[]; accounts: Account[]; clips: Clip[]; posts: Post[]; devices?: Device[]; videos?: ChannelVideo[]; whop?: Whop | null; analytics?: Analytics[] }
 
 const bare = (h: string) => h.trim().replace(/^@/, '').toLowerCase();
-/** Is this channel linked on Content Rewards? null = Claude hasn't looked yet. */
-export function linkedOnWhop(a: Pick<Account, 'platform' | 'handle'>, w: World): boolean | null {
-  return w.whop?.seenAt ? w.whop.linked.some(x => x.platform === a.platform && bare(x.handle) === bare(a.handle)) : null;
+/** Is this channel linked on Content Rewards? null = Claude hasn't looked yet. After a rename they can keep showing the old name, so that counts too. */
+export function linkedOnWhop(a: Pick<Account, 'platform' | 'handle' | 'was'>, w: World): boolean | null {
+  return w.whop?.seenAt ? w.whop.linked.some(x => x.platform === a.platform && [a.handle, ...(a.was ?? [])].some(h => bare(h) === bare(x.handle))) : null;
 }
 /** Why Claude can't submit this post's link, or null when it can. */
 export function submitBlocker(a: Account, camp: Campaign, w: World): string | null {
@@ -231,7 +233,7 @@ export function fillNight(w: World, n: Night, now: number, clipIds?: number[], n
 }
 /** Where a clip would go if you approved it for the next night slot, or why it can't. */
 export function nightPick(clip: Clip, w: World, n: Night, now: number): { accountId: number; at: number } | { why: string } {
-  if (!n.on || !n.accountIds.length) return { why: 'Night slots are off. Turn them on on the Night screen.' };
+  if (!n.on || !n.accountIds.length) return { why: 'Night slots are off. Turn them on on the Schedule screen.' };
   const to = nightTargets(clip, w, n, now); if (!to.length) return { why: 'None of the night channels can take this clip.' };
   const s = freeNightSlots(n, w, now).find(x => to.some(a => a.id === x.accountId)); return s ? { accountId: s.accountId, at: s.at } : { why: 'Every night slot in the next 14 nights is taken.' };
 }
@@ -368,7 +370,23 @@ export function wakes(w: World, now: number): Wake[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
+/** The Chrome profiles that must be open for a run: Content Rewards' and every channel posting in the next 2 hours (all = every posting channel).
+ *  A profile's Claude extension is only linked while it has a window open, so the watchdog opens these before it starts a run. */
+export function profilesToOpen(w: World, now: number, all = false): string[] {
+  const soon = new Set(w.posts.filter(p => p.route !== 'manual' && (p.status === 'queued' || p.status === 'posting') && p.dueAt != null && p.dueAt <= now + 2 * HOUR).map(p => p.accountId));
+  const dirs = [w.whop?.chromeProfile, ...w.accounts.filter(a => a.route !== 'manual' && (all || soon.has(a.id))).map(a => a.chromeProfile)];
+  return [...new Set(dirs.filter((d): d is string => !!d))];
+}
+
 // ---------- Money ----------
+
+/** The rate a post earns: the one in force when it was submitted. */
+export function rateFor(p: Post | null, c: Campaign): number {
+  const at = p?.submittedAt;
+  if (at == null) return c.rateUsd;
+  const r = (c.earlierRates ?? []).filter(x => at < x.before).sort((a, b) => a.before - b.before)[0];
+  return r ? r.usd : c.rateUsd;
+}
 
 /** Expected pay after the fee. null when the model can't be worked out per post. */
 export function expectedNet(p: Post, c: Campaign): number | null {
@@ -376,8 +394,9 @@ export function expectedNet(p: Post, c: Campaign): number | null {
   if (c.payModel !== 'cpm' && c.payModel !== 'per_post') return null;
   const views = p.crViews ?? p.platformViews ?? 0;     // their count decides the pay
   if (views < c.minViews) return 0;
-  const gross = c.payModel === 'per_post' ? c.rateUsd
-    : Math.min((views / 1000) * c.rateUsd, c.maxPayUsd ?? Infinity);
+  const rate = rateFor(p, c);
+  const gross = c.payModel === 'per_post' ? rate
+    : Math.min((views / 1000) * rate, c.maxPayUsd ?? Infinity);
   return Math.round(gross * (1 - c.feePct / 100) * 100) / 100;
 }
 
@@ -444,7 +463,10 @@ export function submitPlace(c: Campaign): string {
 
 export type Column = 'making' | 'review' | 'posting' | 'posted' | 'submitted' | 'printing' | 'closed' | 'duplicate';
 /** The campaign's minimum views are reached. Their count decides once there is one. */
-export const reachedMinimum = (p: Post, c: Campaign) => p.submittedAt !== null && p.review !== 'rejected' && p.review !== 'deleted' && (p.crViews ?? p.platformViews ?? 0) >= Math.max(1, c.minViews);
+const enoughViews = (p: Post, c: Campaign) => (p.crViews ?? p.platformViews ?? 0) >= Math.max(1, c.minViews);
+export const reachedMinimum = (p: Post, c: Campaign) => p.submittedAt !== null && p.review !== 'rejected' && p.review !== 'deleted' && enoughViews(p, c);
+/** Has the views, but is rejected until its analytics are shown. It stays in Printing, in red, and counts as no money. */
+export const heldForProof = (p: Post, c: Campaign, now: number) => rejectedForProof(p) && p.submittedAt !== null && now - p.submittedAt <= LIMITS.earningDays * DAY && enoughViews(p, c);
 export function boardColumn(clip: Clip, w: World, now: number): Column {
   if (clip.status === 'rejected') return 'closed';
   if (isDuplicate(clip, w)) return 'duplicate';
@@ -456,6 +478,7 @@ export function boardColumn(clip: Clip, w: World, now: number): Column {
   if (posts.some(p => p.status !== 'posted')) return 'posting';
   if (posts.some(p => p.submittedAt === null && !lost(p))) return 'posted';
   const over = (p: Post) => lost(p) || now - p.submittedAt! > LIMITS.earningDays * DAY;
+  if (posts.some(p => heldForProof(p, c, now))) return 'printing';
   return posts.every(over) ? 'closed' : posts.some(p => reachedMinimum(p, c)) ? 'printing' : 'submitted';
 }
 
@@ -506,28 +529,67 @@ export function pickRenderer(m: Machines): { where: 'box' | 'mac' | 'wait'; why:
 // ---------- Views over time ----------
 
 export interface Snapshot { postId: number; views: number; at: number }
-/** Views gained per day and platform, from the running totals. `days` are the start times of each day, oldest first. */
-export function dailyGains(snaps: Snapshot[], w: World, days: number[]): Record<Platform, number[]> {
-  const out: Record<Platform, number[]> = { youtube: days.map(() => 0), tiktok: days.map(() => 0), instagram: days.map(() => 0) };
+/** Total views per platform at each moment. Between two readings the growth is spread evenly (viewsAt), so views aren't all put on the day they were read. */
+function totalsAt(snaps: Snapshot[], w: World, times: number[]): Record<Platform, number[]> {
+  const out: Record<Platform, number[]> = { youtube: times.map(() => 0), tiktok: times.map(() => 0), instagram: times.map(() => 0) };
   for (const p of w.posts) {
-    const mine = snaps.filter(s => s.postId === p.id).sort((a, b) => a.at - b.at);
-    const platform = w.accounts.find(a => a.id === p.accountId)?.platform;
-    if (!platform) continue;
-    const totalBefore = (t: number) => mine.filter(s => s.at < t).at(-1)?.views ?? 0;
-    days.forEach((d, i) => { out[platform][i] += Math.max(0, totalBefore(days[i + 1] ?? Infinity) - totalBefore(d)); });
+    const platform = w.accounts.find(a => a.id === p.accountId)?.platform, mine = snaps.filter(s => s.postId === p.id);
+    if (platform) times.forEach((t, i) => { out[platform][i] += viewsAt(p, mine, t); });
   }
+  for (const k of Object.keys(out) as Platform[]) out[k] = out[k].map(Math.round);
+  return out;
+}
+const dayEnds = (days: number[], now: number) => days.map((d, i) => Math.min(days[i + 1] ?? d + DAY, now));
+/** Total views at the end of each day per platform (today: now): what a cumulative chart draws. `days` are the start times of each day, oldest first. */
+export function viewTotals(snaps: Snapshot[], w: World, days: number[], now = Infinity): Record<Platform, number[]> {
+  return totalsAt(snaps, w, dayEnds(days, now));
+}
+/** Views gained per day and platform: the total at each day's end less the total at its start. */
+export function dailyGains(snaps: Snapshot[], w: World, days: number[], now = Infinity): Record<Platform, number[]> {
+  const t = totalsAt(snaps, w, [days[0], ...dayEnds(days, now)]), out = {} as Record<Platform, number[]>;
+  for (const k of Object.keys(t) as Platform[]) out[k] = days.map((_, i) => Math.max(0, t[k][i + 1] - t[k][i]));
   return out;
 }
 
-/** Total views at the end of each day per platform, from the running totals: what a cumulative chart draws. */
-export function viewTotals(snaps: Snapshot[], w: World, days: number[]): Record<Platform, number[]> {
-  const out: Record<Platform, number[]> = { youtube: days.map(() => 0), tiktok: days.map(() => 0), instagram: days.map(() => 0) };
-  for (const p of w.posts) {
-    const mine = snaps.filter(s => s.postId === p.id).sort((a, b) => a.at - b.at), platform = w.accounts.find(a => a.id === p.accountId)?.platform;
-    if (!platform) continue;
-    days.forEach((d, i) => { out[platform][i] += mine.filter(s => s.at < (days[i + 1] ?? d + DAY)).at(-1)?.views ?? 0; });
-  }
-  return out;
+// ---------- Money from view growth ----------
+
+/** What one post pays at a view count, after the fee. 0 below the minimum. */
+export function payAt(views: number, c: Campaign, p: Post | null = null): number {
+  if (views < c.minViews || (c.payModel !== 'cpm' && c.payModel !== 'per_post')) return 0;
+  const rate = rateFor(p, c);
+  const gross = c.payModel === 'per_post' ? rate : Math.min((views / 1000) * rate, c.maxPayUsd ?? Infinity);
+  return gross * (1 - c.feePct / 100);
+}
+/** A post's views at any time: 0 when it went up, straight lines between the counts, then flat at the latest. An estimate, as readings are only taken now and then. */
+export function viewsAt(p: Post, snaps: Snapshot[], t: number): number {
+  if (!p.postedAt || t <= p.postedAt) return 0;
+  const pts: [number, number][] = [[p.postedAt, 0], ...snaps.filter(s => s.postId === p.id && s.at > p.postedAt!).sort((a, b) => a.at - b.at).map(s => [s.at, s.views] as [number, number])];
+  const after = pts.findIndex(([at]) => at >= t);
+  if (after < 0) return Math.max(pts.at(-1)![1], p.platformViews ?? 0);
+  const [t0, v0] = pts[after - 1], [t1, v1] = pts[after];
+  return v0 + (v1 - v0) * (t - t0) / (t1 - t0);
+}
+export interface MoneyGoal { perDay: number; over1kPct: number }
+export const GOAL: MoneyGoal = { perDay: 20, over1kPct: 40 };
+/** The money board on Today: pace, the last 24 hours, the last 14 days and the clips growing fastest. Estimates from view growth, in USD after fees. */
+export function moneyBoard(w: World, snaps: Snapshot[], now: number) {
+  const camp = (p: Post) => w.campaigns.find(c => c.id === w.clips.find(k => k.id === p.clipId)!.campaignId)!;
+  const live = w.posts.filter(p => p.postedAt && p.url && p.review !== 'deleted' && p.review !== 'rejected');
+  const at = (p: Post, t: number) => viewsAt(p, snaps, t);
+  const earned = (t0: number, t1: number) => live.reduce((n, p) => n + payAt(at(p, t1), camp(p), p) - payAt(at(p, t0), camp(p), p), 0);
+  const viewsIn = (t0: number, t1: number) => live.reduce((n, p) => n + at(p, t1) - at(p, t0), 0);
+  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 14 }, (_, k) => { const d = new Date(midnight); d.setDate(d.getDate() - 13 + k); return d.getTime(); });
+  const pace = earned(now - 7 * DAY, now) / 7, before = earned(now - 14 * DAY, now - 7 * DAY) / 7;
+  const seen = (p: Post) => Math.max(p.platformViews ?? 0, p.crViews ?? 0);
+  return {
+    pace, change: pace - before,
+    day: earned(now - DAY, now), hours: Array.from({ length: 24 }, (_, k) => earned(now - (24 - k) * HOUR, now - (23 - k) * HOUR)),
+    views24: Math.round(viewsIn(now - DAY, now)), views: live.reduce((n, p) => n + seen(p), 0),
+    over1k: live.filter(p => seen(p) >= 1000).length, clips: live.length,
+    days: days.map((d, k) => ({ at: d, usd: earned(d, Math.min(days[k + 1] ?? now, now)) })),
+    growing: live.map(p => { const was = at(p, now - DAY), is = at(p, now); return { post: p, gained: Math.round(is - was), pct: was > 0 ? Math.round((is - was) / was * 100) : null }; }).filter(x => x.gained > 0).sort((a, b) => b.gained - a.gained).slice(0, 5),
+  };
 }
 
 // ---------- Your channels ----------
@@ -536,4 +598,39 @@ export function viewTotals(snaps: Snapshot[], w: World, days: number[]): Record<
 export function channelSum(videos: FeedVideo[], now: number) {
   const sum = (f: (v: FeedVideo) => number) => videos.reduce((n, v) => n + f(v), 0), known = videos.filter(v => v.gained !== null);
   return { views: sum(v => v.views), likes: sum(v => v.likes ?? 0), gained: known.length ? sum(v => v.gained ?? 0) : null, partial: known.length < videos.length, week: videos.filter(v => now - v.publishedAt < 7 * DAY).length, average: videos.length ? Math.round(sum(v => v.views) / videos.length) : null };
+}
+
+// ---------- Proof for posts rejected until you show their analytics ----------
+
+/** What YouTube Studio said about one post, and the recording made of it. `countries` is empty while YouTube says "Not enough data". */
+export interface Analytics { postId: number; submissionId: string | null; checkedAt: number | null; views: number | null; shortsPct: number | null; countries: [string, number][]; recording: string | null; recordedAt: number | null; sentAt: number | null }
+/** When a post's audience is good enough to record. Both are yours to change. */
+export interface ProofRule { minPct: number; tier1: string[] }
+export const PROOF: ProofRule = { minPct: 30, tier1: ['United States', 'United Kingdom', 'Canada', 'Australia', 'New Zealand'] };
+/** new: never read. waiting: YouTube has no countries or traffic yet. low: under the minimum. ready: record it. */
+export type ProofState = 'new' | 'waiting' | 'low' | 'ready' | 'recorded' | 'sent';
+
+/** Was this post rejected only until you send a recording of its analytics? Any other reason is a real rejection. */
+export const rejectedForProof = (p: Post) => p.status === 'posted' && p.review === 'rejected' && /screen recording/i.test(p.reviewNote ?? '') && /analytics/i.test(p.reviewNote ?? '');
+/** Does this post's analytics count? A campaign looks at them before it decides too (the user's rule, 2026-12-18), so a submitted post still pending counts, and one rejected until you show them. */
+export const wantsProof = (p: Post) => p.status === 'posted' && ((p.review === 'pending' && p.submittedAt !== null) || rejectedForProof(p));
+export const proofOf = (p: Post, w: World) => w.analytics?.find(a => a.postId === p.id) ?? null;
+const share = (a: Analytics, names: string[]) => { const want = new Set(names.map(n => n.trim().toLowerCase())); return Math.round(a.countries.reduce((n, [c, pct]) => n + (want.has(c.trim().toLowerCase()) ? pct : 0), 0) * 10) / 10; };
+/** The views from tier 1 countries in percent, and from the US alone. null = YouTube doesn't show countries yet. */
+export const tier1Pct = (a: Analytics | null, rule: ProofRule) => (a?.countries.length ? share(a, rule.tier1) : null);
+export const usPct = (a: Analytics | null) => (a?.countries.length ? share(a, ['United States']) : null);
+export function proofState(p: Post, w: World, rule: ProofRule): ProofState | null {
+  if (!wantsProof(p)) return null;
+  const a = proofOf(p, w); if (!a) return 'new'; if (a.sentAt) return 'sent'; if (a.recording) return 'recorded'; if (!a.checkedAt) return 'new';
+  const t = tier1Pct(a, rule); return t === null || !a.shortsPct ? 'waiting' : t < rule.minPct ? 'low' : 'ready';   // the recording has to show Shorts traffic too
+}
+/** Is the campaign still running? After it ends nothing can be re-approved, so nothing is read or recorded. */
+export const proofOpen = (p: Post, w: World) => { const c = w.campaigns.find(c => c.id === w.clips.find(k => k.id === p.clipId)?.campaignId); return !!c && c.status === 'active' && !c.hidden; };
+/** Every post that can be read now: the ones never read, and the ones that weren't good enough yet. */
+export const proofToCheck = (w: World, rule: ProofRule) => w.posts.filter(p => proofOpen(p, w) && ['new', 'waiting', 'low'].includes(proofState(p, w, rule) ?? ''));
+export const proofToRecord = (w: World, rule: ProofRule) => w.posts.filter(p => proofOpen(p, w) && proofState(p, w, rule) === 'ready');
+/** The daily look: posts you already had checked that weren't good enough, once a calendar day. New ones wait for your button. */
+export function proofDaily(w: World, rule: ProofRule, now: number): Post[] {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  return proofToCheck(w, rule).filter(p => proofState(p, w, rule) !== 'new' && proofOf(p, w)!.checkedAt! < midnight);
 }

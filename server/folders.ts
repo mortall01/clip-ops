@@ -10,8 +10,10 @@ const VIDEO = new Set(['.mp4', '.mov', '.m4v']), MARK = '<!-- Clip Ops writes th
 export const isVideo = (f: string) => VIDEO.has(extname(f).toLowerCase()) && !f.startsWith('.');
 export const bare = (f: string) => basename(f, extname(f));
 export const loose = (root: string) => readdirSync(root, { withFileTypes: true }).filter(d => !d.isDirectory() && isVideo(d.name)).map(d => join(root, d.name));
+/** Recordings of analytics live here. They are never clips. */
+export const PROOFS = 'Analytics recordings';
 /** Every video in the campaign folder: the loose ones first, then one level down. */
-export const videosIn = (root: string) => [...loose(root), ...readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name)).flatMap(d => loose(join(root, d.name)))];
+export const videosIn = (root: string) => [...loose(root), ...readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.') && d.name !== PROOFS).sort((a, b) => a.name.localeCompare(b.name)).flatMap(d => loose(join(root, d.name)))];
 
 /** 'DEMO 02 - Title.mp4' goes in 'Video 02 - Title'. */
 export const folderName = (file: string) => bare(file).replace(/^[A-Za-z]{2,12} (\d+) - /, 'Video $1 - ');

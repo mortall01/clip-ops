@@ -1,10 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as L from '../../logic/logic.ts';
 
-export interface State { world: L.World; snapshots: L.Snapshot[]; channels: L.Channel[]; mac: L.Machines['mac']; box: { up: boolean; credits: number; at: number } | null; times: string[]; night: L.Night; runs: string[] | null; awake: number | null; watch: Watch }
+export interface State { hidden: L.World; world: L.World; snapshots: L.Snapshot[]; channels: L.Channel[]; mac: L.Machines['mac']; box: { up: boolean; credits: number; at: number } | null; times: string[]; night: L.Night; runs: string[] | null; awake: number | null; watch: Watch; goal: L.MoneyGoal; proof: Proof; numbers: { run: SiteRun | null; at: number | null } }
 export interface WatchRun { id: string; pid: number | null; startedAt: number; endedAt: number | null; code: number | null; why: string[]; log: string }
+/** A Claude run started by a button: still going while `endedAt` is null. */
+export interface SiteRun { startedAt: number; endedAt: number | null; error: string | null; note?: string | null }
+export interface Proof { rule: L.ProofRule; check: SiteRun | null; record: SiteRun | null; recording: number | null; queue: number[]; allowed: boolean | null }
 export interface Watch { on: boolean; runs: WatchRun[]; next: L.Wake | null }
-export interface Ctx { s: State; now: number; act: (action: string, data?: object, done?: string) => Promise<any>; open: (what: string, id?: number) => void; go: (screen: string) => void; refresh: () => Promise<any>; clip: (id: number | null) => void; toast: (m: string) => void }
+export interface Ctx { s: State; now: number; act: (action: string, data?: object, done?: string) => Promise<any>; open: (what: string, id?: number) => void; go: (screen: string) => void; refresh: () => Promise<any>; numbers: () => Promise<any>; proof: (what: string, id?: number, done?: string) => Promise<any>; addRecording: (id: number, file: File) => Promise<any>; clip: (id: number | null) => void; toast: (m: string) => void }
 export const C = createContext<Ctx>(null!);
 export const useApp = () => useContext(C);
 
@@ -24,6 +27,7 @@ const ICON: Record<string, string> = {
   youtube: 'M2.5 17a24 24 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.6 49.6 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24 24 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.6 49.6 0 0 1-16.2 0A2 2 0 0 1 2.5 17M10 15l5-3-5-3z', tiktok: 'M9 12a4 4 0 1 0 4 4V2a5 5 0 0 0 5 5', instagram: 'M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5ZM16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37ZM17.5 6.5h.01',
   pencil: 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z', trash: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6', link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
   arrow: 'M5 12h14M12 5l7 7-7 7', arrowup: 'M7 17 17 7M7 7h10v10', settings: 'M20 7h-9M14 17H5M17 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM7 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  analytics: 'M21 21l-4.3-4.3M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM8 13v-2M11 13V8M14 13v-3',
   phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM12 18h.01', plus: 'M5 12h14M12 5v14',
 };
 export const I = ({ n }: { n: string }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[n]} /></svg>;

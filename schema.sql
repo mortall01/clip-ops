@@ -9,6 +9,7 @@ CREATE TABLE campaigns (
   brief_text    TEXT,                          -- the original brief, kept word for word
   pay_model     TEXT NOT NULL DEFAULT 'cpm' CHECK (pay_model IN ('cpm','per_post','retainer','pool')),
   rate_usd      REAL,                          -- per 1,000 views for cpm, per clip for per_post
+  earlier_rates TEXT,                          -- JSON [{"before": "YYYY-MM-DD HH:MM:SS", "usd": 0.75}]: clips submitted before then keep that rate
   min_views     INTEGER NOT NULL DEFAULT 0,
   max_pay_usd   REAL,                          -- cap per post, NULL = none
   fee_pct       REAL NOT NULL DEFAULT 10,
@@ -20,6 +21,7 @@ CREATE TABLE campaigns (
   budget_used_usd REAL,                        -- how much of it is paid out or taken
   budget_at     TEXT,                          -- when Claude last read it
   status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft','active','paused','ended')),
+  hidden        INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0,1)),   -- 1 = off every screen, nothing is lost
   created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -106,6 +108,19 @@ CREATE TABLE posts (
   UNIQUE (clip_id, account_id)                 -- stops the same clip going out twice
 );
 
+-- A post rejected until you send a recording of its analytics: what YouTube Studio said last, and the recording.
+CREATE TABLE analytics (
+  post_id       INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+  submission_id TEXT,                         -- the short id Content Rewards shows under the rejection reason
+  checked_at    TEXT,
+  views         INTEGER,
+  shorts_pct    REAL,                         -- share of the views from the Shorts feed, NULL = not shown yet
+  countries     TEXT NOT NULL DEFAULT '[]',   -- [["United States", 26.2], ...], empty = not enough data yet
+  recording     TEXT,
+  recorded_at   TEXT,
+  sent_at       TEXT
+);
+
 -- What is really on each channel, as Claude last saw it. `file` is the original file name, which identifies a clip.
 CREATE TABLE channel_videos (
   account_id   INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -168,8 +183,12 @@ WITH v AS (
       ORDER BY taken_at DESC, id DESC LIMIT 1) AS platform_views,
     (SELECT views FROM view_snapshots WHERE post_id = p.id AND source = 'content_rewards'
       ORDER BY taken_at DESC, id DESC LIMIT 1) AS cr_views,
-    (SELECT COALESCE(SUM(net_usd), 0) FROM payouts WHERE post_id = p.id) AS paid_usd
+    (SELECT COALESCE(SUM(net_usd), 0) FROM payouts WHERE post_id = p.id) AS paid_usd,
+    COALESCE((SELECT json_extract(r.value, '$.usd') FROM json_each(COALESCE(c.earlier_rates, '[]')) r
+      WHERE p.submitted_at < json_extract(r.value, '$.before') ORDER BY json_extract(r.value, '$.before') LIMIT 1), c.rate_usd) AS rate_usd
   FROM posts p
+  JOIN clips cl ON cl.id = p.clip_id
+  JOIN campaigns c ON c.id = cl.campaign_id
 )
 SELECT p.id AS post_id, c.name AS campaign, cl.title AS clip, a.platform, a.handle,
   p.url, p.review, v.platform_views, v.cr_views,
@@ -178,8 +197,8 @@ SELECT p.id AS post_id, c.name AS campaign, cl.title AS clip, a.platform, a.hand
     WHEN p.review IN ('rejected','deleted') THEN 0
     WHEN c.pay_model NOT IN ('cpm','per_post') THEN NULL
     WHEN COALESCE(v.cr_views, v.platform_views, 0) < c.min_views THEN 0
-    WHEN c.pay_model = 'per_post' THEN ROUND(c.rate_usd * (1 - c.fee_pct / 100.0), 2)
-    ELSE ROUND(MIN(COALESCE(v.cr_views, v.platform_views, 0) / 1000.0 * c.rate_usd,
+    WHEN c.pay_model = 'per_post' THEN ROUND(v.rate_usd * (1 - c.fee_pct / 100.0), 2)
+    ELSE ROUND(MIN(COALESCE(v.cr_views, v.platform_views, 0) / 1000.0 * v.rate_usd,
                    COALESCE(c.max_pay_usd, 1e12)) * (1 - c.fee_pct / 100.0), 2)
   END AS expected_net_usd,
   v.paid_usd
