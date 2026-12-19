@@ -1,0 +1,13 @@
+#!/bin/bash
+# Installed as .git/hooks/pre-push. Commits holding backup/ (your real data)
+# may only go to the private repo; plain code goes anywhere.
+url="$2"
+case "$url" in *github.com/mortall01/clip-ops-private*) exit 0 ;; esac
+while read -r _ local_sha _ _; do
+  [ "$local_sha" = 0000000000000000000000000000000000000000 ] && continue
+  if [ -n "$(git ls-tree "$local_sha" backup)" ]; then
+    echo "Refused: this commit holds your data (backup/). It may only go to mortall01/clip-ops-private, not $url" >&2
+    exit 1
+  fi
+done
+exit 0

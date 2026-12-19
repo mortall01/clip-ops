@@ -8,3 +8,7 @@ node_modules/
 data/
 dist/
 CLAUDE.local.md
+
+# Real data is committed only under backup/ by setup/snapshot.sh, for the private repo
+!backup/db/*.db
+backup/

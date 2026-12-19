@@ -1,42 +1,75 @@
 # Setting Clip Ops up again on a new Mac
 
-GitHub holds the code. It never holds the data, the Chrome logins or this Mac's own rules. Keep those in your own backup.
+Two repos:
 
-## What GitHub does not have
+- **github.com/mortall01/clip-ops** is the general Clip Ops. It holds code only: always the latest, ready to start for anyone, with no personal data. Code changes go here.
+- **github.com/mortall01/clip-ops-private** holds your own setup. Each snapshot there is the code at that moment plus `backup/`.
 
-| What | Where | Why it matters |
-|---|---|---|
-| The data | `~/clip-ops/data/` | `clipops.db` holds campaigns, clips, posts, views and money. `bloxclips.db` is the BloxClips tracker. `backups/` holds the daily copies and `runs/` the run logs. |
-| This Mac's rules | `~/clip-ops/CLAUDE.local.md` | Which Chrome profile holds which channel. |
-| Campaign folders | `~/Movies/CapCut/<campaign> Clipping` | The videos, with their `.md` titles and the analytics recordings. The database stores these paths, so put them back at the same paths. |
-| Clip-making tools | `~/Clipper` | The make-clips side, such as `xshot/tools/vault.py`. |
-| Claude setup | `~/.claude` (hooks, skills, settings, CLAUDE.md) and `~/Obsidian Vault` | The memory guard and the user's rules. |
+The private repo holds three things:
 
-To copy the databases safely, take the newest file in `data/backups/`, or stop the app first:
+- the code
+- `backup/`, a snapshot of everything Clip Ops runs on
+- the setup scripts
+
+A push guard refuses to send any commit holding `backup/` anywhere but the private repo. After restoring, `restore.sh` switches the code to the general repo's `main`, and `backup/` stays on disk.
+
+## Before you reset the Mac
 
 ```
-launchctl bootout gui/$(id -u)/local.clip-ops
+cd ~/clip-ops && bash setup/snapshot.sh
 ```
 
-## Steps
+It saves a fresh snapshot into `backup/`, commits it and pushes it to the private repo. Check that it says "Saved and pushed".
 
-1. Install Homebrew. Then run `brew install node ffmpeg yt-dlp`. You need Node 24 or newer.
-2. Run `git clone https://github.com/mortall01/clip-ops.git ~/clip-ops`.
-3. Put `data/` and `CLAUDE.local.md` back into `~/clip-ops`.
-4. Run `cd ~/clip-ops && npm install && npm run check`.
-5. Run `cp setup/local.clip-ops.plist ~/Library/LaunchAgents/`. Check that the npm path inside it matches `which npm` on the new Mac. Then run `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.clip-ops.plist`. This keeps the app running at http://localhost:4180, and its log is in `~/Library/Logs/clip-ops.log`.
-6. Put the campaign folders and `~/Clipper` back.
-7. Make the Chrome profiles again. Sign in to each channel in its own profile and to Content Rewards in yours, and turn on the Claude extension in each one. If the profile numbers changed, update them in the app's accounts.
-8. Give macOS's Screen Recording permission. The analytics recordings need it.
-9. Open the app and check that the clips, posts and money are all there.
+The snapshot holds the following:
 
-Nothing in this repo holds a password, token or key. All logins live in Chrome only.
+| In `backup/` | What it is |
+|---|---|
+| `db/clipops.db`, `db/bloxclips.db` | All the data: campaigns, rules, clips, posts, views, money, rate history, accounts (channels and their Chrome profiles), the night plan, watchdog settings, and BloxClips. |
+| `data/` | The radar, the posters and the run logs. |
+| `local/CLAUDE.local.md` | This Mac's rules: which Chrome profile holds which channel. |
+| `launchd/local.clip-ops.plist` | The launch file that keeps the app running. That keeps its timers going: the watchdog, the daily analytics read and the daily BloxClips check. |
+| `claude/` | Your global CLAUDE.md, the memory guard (`hooks/mac_guard.py`) and `settings.json`. Also Claude's memory, the scheduled tasks and the make-clips skill. |
+| `campaigns/<name>/` | Every title, description and note of each campaign folder. `VIDEOS.tsv` lists each video by name and size. |
+| `clipper/` | The clip-making scripts and plans from `~/Clipper`, text only. |
+| `state/*.txt`, `STATUS.md` | Where things stand, straight from the app, when the snapshot was taken. |
+
+**Not in the repo** (too big for git, so keep them in your own backup):
+
+- the videos in `~/Movies/CapCut/<campaign>`. The Desktop zip has them.
+- the source videos, models and venv in `~/Clipper`
+- `data/uploads`, which the app remakes on its own
+
+## On the new Mac
+
+1. Install Homebrew from https://brew.sh. Then run `brew install gh` and `gh auth login`.
+2. Clone the repo:
+   ```
+   git clone https://github.com/mortall01/clip-ops-private.git ~/clip-ops
+   ```
+3. Run the restore script:
+   ```
+   bash ~/clip-ops/setup/restore.sh
+   ```
+   It does all of this:
+   - installs node, ffmpeg, yt-dlp and sqlite3
+   - runs `npm install` and the tests
+   - puts the data and `CLAUDE.local.md` back
+   - starts the app through launchd at http://localhost:4180
+   - restores the Claude setup and memory, the clip scripts and the campaign notes
+   - installs the push guard
+
+   It never overwrites anything that's already there.
+4. Copy the videos back into `~/Movies/CapCut/<campaign>`. The script says how many are missing.
+5. Make the Chrome profiles again and sign in: one per YouTube channel, plus mortall_01 for Content Rewards and BloxClips. Turn on the Claude extension in each. If the profile numbers changed, ask Claude to update them in the app.
+6. Open Claude Code in `~/clip-ops` and say: "read backup/STATUS.md and the state files, and tell me where we are".
 
 ## How it runs
 
 - The one command is `npm run -s cli -- …`. `CLAUDE.md` is the manual, and `logic/LOGIC.md` holds the rules.
-- The server's timers only run while the app does:
-  - the watchdog, which starts `claude --chrome -p` posting runs from `server/run.md` and is switched with `watch.save {on}`
+- The server's timers only run while the app does, which is why the launch file matters:
+  - the watchdog starts `claude --chrome -p` posting runs from `server/run.md`, and is switched with `watch.save {on}`
   - the daily analytics read
   - the daily BloxClips check
 - Claude run prompts are in `server/*.md`. Page readers are in `server/*-reader.js`.
+- No password, token or key is stored anywhere. All logins live in Chrome.

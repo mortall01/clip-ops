@@ -1,6 +1,6 @@
 # Clip Ops
 
-A local dashboard for clipping campaigns. `npm start` runs it at http://localhost:4180 and must be running for the commands below. `npm run check` type-checks and runs the tests. Real data is in `data/` (never commit it, never edit the database by hand). When `schema.sql` changes, raise `VERSION` in `server/store.ts` and the real database is rebuilt to match on the next start.
+A local dashboard for clipping campaigns. `npm start` runs it at http://localhost:4180 and must be running for the commands below. `npm run check` type-checks and runs the tests. Real data is in `data/` (never commit `data/` itself, never edit the database by hand). `bash setup/snapshot.sh` copies it into `backup/` and pushes it to the private repo mortall01/clip-ops-private only (the user's request, 2026-12-19, before a Mac reset); `setup/RESTORE.md` and `setup/restore.sh` set a new Mac up from it. The public fork gets code only: never push a commit with `backup/` anywhere else. When `schema.sql` changes, raise `VERSION` in `server/store.ts` and the real database is rebuilt to match on the next start.
 
 ## Doing things for the user
 
